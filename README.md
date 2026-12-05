@@ -1,5 +1,7 @@
 # Inpolio
 
+![Inpolio — Your business. One place.](images/inpolio-banner-wide.png)
+
 Local-first business OS for small and medium companies.
 
 Inpolio runs entirely on your computer. There is no cloud database and no telemetry. Accounts, passwords and business data stay in this browser. Open it on localhost and keep customers, sales, invoices, inventory and tasks in one place.

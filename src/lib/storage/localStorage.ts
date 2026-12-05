@@ -1,5 +1,14 @@
 import type { StorageAdapter } from "./adapter";
 
+type StorageErrorHandler = (error: unknown) => void;
+
+let errorHandler: StorageErrorHandler | null = null;
+
+/** Register a callback invoked when a write fails (e.g. quota exceeded). */
+export function setStorageErrorHandler(handler: StorageErrorHandler | null): void {
+  errorHandler = handler;
+}
+
 export class LocalStorageAdapter implements StorageAdapter {
   getItem(key: string): string | null {
     try {
@@ -12,8 +21,10 @@ export class LocalStorageAdapter implements StorageAdapter {
   setItem(key: string, value: string): void {
     try {
       globalThis.localStorage?.setItem(key, value);
-    } catch {
-      /* quota or private mode */
+    } catch (error) {
+      // Quota exceeded / private mode previously failed silently and caused data loss.
+      // Surface it so the UI can warn the user instead of pretending the save succeeded.
+      errorHandler?.(error);
     }
   }
 

@@ -2,6 +2,10 @@ import type { AppData, AppNotification, Automation, Task } from "@/types";
 import { createId, nowIso, todayIsoDate } from "@/lib/utils";
 import { invoiceStatus, lowStockProducts } from "@/lib/business";
 
+// Keep the notification/task list bounded so the persisted workspace blob does not
+// grow without limit (every mutation re-serializes the whole workspace).
+const MAX_NOTIFICATIONS = 200;
+
 function hasTask(data: AppData, signature: string): boolean {
   return data.tasks.some((t) => t.description.includes(`[auto:${signature}]`));
 }
@@ -88,7 +92,9 @@ export function runAutomations(data: AppData): AppData {
       for (const product of lowStockProducts(data.products).concat(
         data.products.filter((p) => p.stock <= 0),
       )) {
-        const signature = `stock:${product.id}:${product.stock}`;
+        // Stable signature: dedup must be per product, not per stock level, otherwise
+        // a product depleting 8 -> 7 -> 6 spawns a separate alert for each level.
+        const signature = `stock:${product.id}`;
         next = applyAction(
           next,
           auto,
@@ -167,7 +173,7 @@ export function runAutomations(data: AppData): AppData {
     }
   }
 
-  return next;
+  return { ...next, notifications: next.notifications.slice(0, MAX_NOTIFICATIONS) };
 }
 
 export function generateSystemNotifications(data: AppData): AppData {
@@ -252,5 +258,5 @@ export function generateSystemNotifications(data: AppData): AppData {
   }
 
   if (extra.length === 0) return data;
-  return { ...data, notifications: [...extra, ...data.notifications] };
+  return { ...data, notifications: [...extra, ...data.notifications].slice(0, MAX_NOTIFICATIONS) };
 }

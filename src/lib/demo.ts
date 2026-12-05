@@ -1,4 +1,6 @@
-import type { AppData } from "@/types";
+import type { AppData, Customer, Product } from "@/types";
+import { applyInventoryForOrder } from "@/lib/business";
+import { roundMoney } from "@/lib/utils";
 import { DEFAULT_SETTINGS } from "@/lib/storage";
 
 const d = (offset: number) => {
@@ -33,7 +35,7 @@ export function buildDemoData(): AppData {
     },
   ];
 
-  const products = [
+  let products: Product[] = [
     {
       id: "demo-prd-1",
       name: "A4 Copy Paper (500 sheets)",
@@ -140,7 +142,7 @@ export function buildDemoData(): AppData {
     },
   ];
 
-  const customers = [
+  let customers: Customer[] = [
     {
       id: "demo-cus-1",
       name: "Kamal Silva",
@@ -734,6 +736,20 @@ export function buildDemoData(): AppData {
       isDemo: true,
     },
   ];
+
+  // Make the demo internally consistent: completed demo orders should have already
+  // deducted their stock, and customers should reflect the demo payments that exist.
+  for (const order of orders) {
+    if (order.status === "completed") {
+      const result = applyInventoryForOrder(products, order);
+      products = result.products;
+    }
+  }
+  const spent = new Map<string, number>();
+  for (const payment of payments) {
+    spent.set(payment.customerId, roundMoney((spent.get(payment.customerId) ?? 0) + payment.amount));
+  }
+  customers = customers.map((c) => ({ ...c, totalSpent: spent.get(c.id) ?? 0 }));
 
   return {
     customers,
