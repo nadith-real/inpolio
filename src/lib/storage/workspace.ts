@@ -1,6 +1,6 @@
 import type { Business, Permission, Role, Session, User, WorkspaceRoot } from "@/types";
 import { PERMISSIONS } from "@/types";
-import { DEFAULT_ROLES, OWNER_ROLE_ID } from "@/lib/auth/permissions";
+import { DEFAULT_ROLES, OWNER_ROLE_ID, STAFF_ROLE_ID } from "@/lib/auth/permissions";
 import { createId, nowIso, safeJsonParse } from "@/lib/utils";
 import type { StorageAdapter } from "./adapter";
 import { EMPTY_DATA, STORAGE_KEY } from "./defaults";
@@ -74,7 +74,7 @@ function normalizeUser(raw: Record<string, unknown>): User {
     username: asString(raw.username).trim().toLowerCase(),
     displayName: asString(raw.displayName, asString(raw.username, "User")),
     passwordHash: asString(raw.passwordHash),
-    roleId: asString(raw.roleId, OWNER_ROLE_ID),
+    roleId: asString(raw.roleId, STAFF_ROLE_ID),
     businessIds: asArray<string>(raw.businessIds).filter(Boolean),
     active: asBool(raw.active, true),
     createdAt: asString(raw.createdAt, nowIso()),
@@ -109,6 +109,10 @@ export function normalizeWorkspace(raw: unknown): WorkspaceRoot {
     }
     roleMap.set(role.id, role);
   }
+  // Never trust a role reference from imported data: an unknown/missing role must not
+  // silently become Owner. Map anything unresolvable to the safe Staff role.
+  const resolvedUsers = users.map((u) => (roleMap.has(u.roleId) ? u : { ...u, roleId: STAFF_ROLE_ID }));
+
   const workspacesRaw = (data.workspaces ?? {}) as Record<string, unknown>;
   const workspaces: WorkspaceRoot["workspaces"] = {};
   const bizIds = new Set(businesses.map((b) => b.id));
@@ -125,7 +129,7 @@ export function normalizeWorkspace(raw: unknown): WorkspaceRoot {
   return {
     version: 2,
     businesses,
-    users,
+    users: resolvedUsers,
     roles: [...roleMap.values()],
     workspaces,
   };

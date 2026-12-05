@@ -56,22 +56,32 @@ export function computeAnalytics(data: AppData, range: DashboardRange): Analytic
   costs = roundMoney(costs);
 
   const invoicesInRange = data.invoices.filter((i) => inWindow(i.issueDate));
+  // Clamp each invoice's balance to >= 0 before summing, otherwise an overpaid
+  // invoice can cancel out real outstanding amounts on other invoices.
   const outstanding = roundMoney(
-    data.invoices
-      .filter((i) => i.paymentStatus !== "paid")
-      .reduce((s, i) => s + i.total - data.payments.filter((p) => p.invoiceId === i.id).reduce((a, p) => a + p.amount, 0), 0),
+    data.invoices.filter((i) => i.paymentStatus !== "paid").reduce((s, i) => {
+      const balance = Math.max(
+        0,
+        i.total - data.payments.filter((p) => p.invoiceId === i.id).reduce((a, p) => a + p.amount, 0),
+      );
+      return s + balance;
+    }, 0),
   );
 
   const newCustomers = data.customers.filter((c) => inWindow(c.createdAt)).length;
   const returningCustomers = data.customers.filter((c) => c.totalSpent > 0 && !inWindow(c.createdAt)).length;
 
+  // Interpret an order date the same way inRange() does: date-only strings are taken
+  // as-is, full ISO timestamps are reduced to their local calendar day. Mixing this
+  // with a UTC .slice(0,10) previously misattributed revenue across day boundaries.
+  const dayOf = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : todayIsoDate(new Date(iso)));
+  const completedByDay = completed.map((o) => ({ order: o, day: dayOf(o.date) }));
+
   const days: { date: string; revenue: number }[] = [];
   const cursor = new Date(from);
   while (cursor <= to) {
     const key = todayIsoDate(cursor);
-      const dayRev = completed
-      .filter((o) => todayIsoDate(new Date(o.date)) === key || o.date.slice(0, 10) === key)
-      .reduce((s, o) => s + o.total, 0);
+    const dayRev = completedByDay.filter((c) => c.day === key).reduce((s, c) => s + c.order.total, 0);
     days.push({ date: key, revenue: roundMoney(dayRev) });
     cursor.setDate(cursor.getDate() + 1);
   }

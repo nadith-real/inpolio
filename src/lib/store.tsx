@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import type { AppData, Business, CollectionKey, Permission, Role, Session, User, WorkspaceRoot } from "@/types";
 import {
   EMPTY_DATA,
@@ -11,6 +12,7 @@ import {
   saveSession,
   needsSetup,
   emptyWorkspace,
+  setStorageErrorHandler,
 } from "@/lib/storage";
 import { applyCustomerSpend, applyInvoiceStatuses, applyInventoryForOrder, mergeDemo, removeDemoRecords } from "@/lib/business";
 import { generateSystemNotifications, runAutomations } from "@/lib/automation/engine";
@@ -95,8 +97,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const telegramBusy = useRef(false);
   const telegramAttempted = useRef(new Set<string>());
   const telegramConfigKey = useRef("");
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   rootRef.current = root;
   sessionRef.current = session;
+
+  // Surface storage write failures (e.g. quota exceeded) instead of losing data silently.
+  useEffect(() => {
+    let lastWarned = 0;
+    setStorageErrorHandler((error) => {
+      const now = Date.now();
+      if (now - lastWarned > 5000) {
+        lastWarned = now;
+        console.error("Inpolio storage write failed", error);
+        toast.error("Could not save changes. Your browser storage may be full.");
+      }
+    });
+    return () => setStorageErrorHandler(null);
+  }, []);
 
   useEffect(() => {
     const loaded = prepareRoot(loadWorkspace(adapter));
@@ -123,8 +140,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       skipSave.current = false;
       return;
     }
-    saveWorkspace(adapter, root);
+    // Debounce persistence: controlled inputs (e.g. Settings) can fire many updates in
+    // quick succession, and every save re-serializes the entire workspace to localStorage.
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      saveWorkspace(adapter, rootRef.current);
+      saveTimer.current = null;
+    }, 250);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
   }, [root, ready]);
+
+  // Flush any pending save before the tab closes so no write is lost to the debounce.
+  useEffect(() => {
+    const flush = () => {
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+        saveWorkspace(adapter, rootRef.current);
+      }
+    };
+    window.addEventListener("beforeunload", flush);
+    return () => window.removeEventListener("beforeunload", flush);
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
